@@ -1,0 +1,127 @@
+**Request DTO:**
+* Строго `record` и только классы-обертки (`Integer`, `Long`, `LocalDateTime`).
+* Строгий порядок: сначала `@Schema`, затем аннотации валидации, потом тип поля.
+
+**POST и PUT (Все поля обязательны):**
+* В Swagger: обязательно писать `requiredMode = Schema.RequiredMode.REQUIRED`.
+* Для строк: обязательно вешать `@NotBlank`.
+* Для чисел и дат: обязательно вешать `@NotNull`.
+* Формат: всегда добавлять проверки логики (`@Size`, `@Positive`, `@Future` и т.д.).
+
+**PATCH (Все поля опциональны):**
+* В Swagger: **КАТЕГОРИЧЕСКИ НЕ ПИСАТЬ** `requiredMode = Schema.RequiredMode.REQUIRED`.
+* Обязательность: **СТРОГО УБРАТЬ** `@NotBlank` и `@NotNull`.
+* Формат: **ОСТАВИТЬ ТОЛЬКО** проверки логики (`@Size`, `@Positive`, `@Future` и кастомные валидаторы).
+
+
+**Response DTO:**
+* Строго `class` (не `record`), который наследуется от `RepresentationModel<ИмяКласса>` (для ссылок HATEOAS).
+* Обязательный Lombok: `@Getter`, `@Builder`, `@EqualsAndHashCode(callSuper = false)` (чтобы HATEOAS-ссылки не ломали сравнение объектов).
+* **Чистый JSON:** Обязательно вешаем `@JsonInclude(JsonInclude.Include.NON_NULL)` над классом, чтобы скрывать поля со значением `null`.
+* Для коллекций HATEOAS: над классом вешаем `@Relation(collectionRelation = "items", itemRelation = "item")`.
+* Поля: строго `private final` и только классы-обертки (`Long`, `Integer`, `LocalDateTime` и т.д.).
+* Swagger: над каждым полем пишем `@Schema(description = "...", example = "...")` (никаких `requiredMode` здесь не нужно).
+
+
+### 🏢 Перед интерфейсом (Глобальные настройки API)
+
+```java
+@Tag(name = "Cars", description = "Управление машинами")
+@RequestMapping(value = "/api/cars", produces = MediaType.APPLICATION_JSON_VALUE)
+```
+
+---
+
+### 🟢 Перед созданием машины (POST)
+**Особенности:** Нужен замочек (security), статус 201 (CREATED), принимает JSON (`consumes`).
+
+```java
+    @Operation(summary = "Создать машину", security = @SecurityRequirement(name = CarsApiContractConfig.SECURITY_SCHEME_BEARER))
+    @ApiResponse(responseCode = "201", description = "Машина успешно создана")
+    @ApiResponse(responseCode = "400", description = "Ошибка валидации", content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ResponseStatus(HttpStatus.CREATED)
+    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<EntityModel<CarResponse>> createCar(
+            @Valid @RequestBody CarRequest request
+    );
+```
+
+---
+
+### 🔵 Перед получением всех машин (GET)
+**Особенности:** Публичный доступ (без замочка), возвращает пагинированный список, никаких JSON в теле запроса (нет `consumes`).
+
+```java
+    @Operation(summary = "Получить все машины")
+    @ApiResponse(responseCode = "200", description = "Машины получены")
+    @GetMapping
+    PagedModel<EntityModel<CarResponse>> getAllCars(
+            @Parameter(description = "Номер страницы", example = "0") @RequestParam(defaultValue = "0") int page,
+            @Parameter(description = "Размер страницы", example = "20") @RequestParam(defaultValue = "20") int size
+    );
+```
+
+---
+
+### 🔵 Перед получением машины по ID (GET)
+**Особенности:** Публичный доступ (без замочка), добавляется переменная пути `/{id}`.
+
+```java
+    @Operation(summary = "Найти машину по ID")
+    @ApiResponse(responseCode = "200", description = "Машина найдена")
+    @ApiResponse(responseCode = "404", description = "Машина не найдена", content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @GetMapping("/{id}")
+    EntityModel<CarResponse> getCarById(
+            @Parameter(description = "ID машины", required = true, example = "1") @PathVariable Long id
+    );
+```
+
+---
+
+### 🟠 Перед полным обновлением машины (PUT)
+**Особенности:** Нужен замочек, переменная пути `/{id}` и принимает JSON (`consumes`).
+
+```java
+    @Operation(summary = "Полностью обновить машину", security = @SecurityRequirement(name = CarsApiContractConfig.SECURITY_SCHEME_BEARER))
+    @ApiResponse(responseCode = "200", description = "Машина обновлена")
+    @ApiResponse(responseCode = "400", description = "Ошибка валидации", content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(responseCode = "404", description = "Машина не найдена", content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @PutMapping(value = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
+    EntityModel<CarResponse> updateCar(
+            @Parameter(description = "ID машины", required = true, example = "1") @PathVariable Long id,
+            @Valid @RequestBody UpdateCarRequest request
+    );
+```
+
+---
+
+### 🟡 Перед частичным обновлением машины (PATCH)
+**Особенности:** Полностью аналогично PUT, меняется только аннотация маппинга и класс DTO.
+
+```java
+    @Operation(summary = "Частично обновить машину", security = @SecurityRequirement(name = CarsApiContractConfig.SECURITY_SCHEME_BEARER))
+    @ApiResponse(responseCode = "200", description = "Машина обновлена")
+    @ApiResponse(responseCode = "400", description = "Ошибка валидации", content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(responseCode = "404", description = "Машина не найдена", content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @PatchMapping(value = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
+    EntityModel<CarResponse> patchCar(
+            @Parameter(description = "ID машины", required = true, example = "1") @PathVariable Long id,
+            @Valid @RequestBody PatchCarRequest request
+    );
+```
+
+---
+
+### 🔴 Перед удалением машины (DELETE)
+**Особенности:** Нужен замочек, статус 204 (NO_CONTENT), возвращает `void`, на 204 статус схему ошибки НЕ вешаем.
+
+```java
+    @Operation(summary = "Удалить машину", security = @SecurityRequirement(name = CarsApiContractConfig.SECURITY_SCHEME_BEARER))
+    @ApiResponse(responseCode = "204", description = "Машина удалена")
+    @ApiResponse(responseCode = "404", description = "Машина не найдена", content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @DeleteMapping("/{id}")
+    void deleteCar(
+            @Parameter(description = "ID машины", required = true, example = "1") @PathVariable Long id
+    );
+```
